@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 
 const workerName = "budokon";
 const workersDevSuffix = ".workers.dev";
+const expectedWorkersDevOrigin = "https://budokon.scheimann.workers.dev";
 
 interface CloudflareEnvelope {
   success?: unknown;
@@ -70,11 +71,16 @@ function parseDeploymentUrl(deploymentUrl: string): URL {
 type CloudflareRequest = (endpoint: string) => Promise<unknown>;
 
 async function validateWorkersDevRouting(target: URL, request: CloudflareRequest): Promise<void> {
-  const result = await request("/workers/subdomain");
-  const subdomain = result && typeof result === "object" ? (result as { subdomain?: unknown }).subdomain : undefined;
-  const expectedHostname = typeof subdomain === "string" ? `${workerName}.${subdomain}${workersDevSuffix}` : "";
-  if (target.hostname !== expectedHostname) {
-    throw new Error(`Configured workers.dev hostname does not route to Worker ${workerName} in the deployment account`);
+  // The Worker-scoped endpoint reports whether routing is enabled, not the
+  // account hostname. Pin the expected production origin independently.
+  if (target.origin !== expectedWorkersDevOrigin) {
+    throw new Error(`Configured workers.dev origin must be ${expectedWorkersDevOrigin}`);
+  }
+
+  const result = await request(`/workers/scripts/${workerName}/subdomain`);
+  const enabled = result && typeof result === "object" ? (result as { enabled?: unknown }).enabled : undefined;
+  if (enabled !== true) {
+    throw new Error(`workers.dev routing is not enabled for Worker ${workerName}`);
   }
 }
 
