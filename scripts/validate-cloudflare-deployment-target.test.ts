@@ -23,24 +23,29 @@ test("Cloudflare API request distinguishes invalid JSON and API error responses"
     async () => Response.json({ success: false, errors: [{ code: 1001, message: "denied" }] }, { status: 403 })), /1001: denied/);
 });
 
-test("deployment target validation checks workers.dev routing against the account", async () => {
+test("deployment target validation checks the expected workers.dev origin using only Worker-scoped API calls", async () => {
   const requested: string[] = [];
   const logs: string[] = [];
   await validateDeploymentTarget({
     accountId: "account-id",
     apiToken: "api-token",
-    deploymentUrl: "https://budokon.team.workers.dev/",
+    deploymentUrl: "https://budokon.scheimann.workers.dev/",
     async fetchImpl(input) {
       const url = String(input);
       requested.push(url);
-      return url.endsWith("/workers/subdomain")
-        ? Response.json({ success: true, result: { subdomain: "team" } })
-        : Response.json({ success: true, result: {} });
+      if (url.endsWith("/workers/scripts/budokon/settings")) {
+        return Response.json({ success: true, result: {} });
+      }
+      assert.ok(url.endsWith("/workers/scripts/budokon/subdomain"), url);
+      return Response.json({ success: true, result: { enabled: true, previews_enabled: false } });
     },
     log(message) { logs.push(message); },
   });
-  assert.equal(requested.length, 2);
-  assert.equal(logs[0], "Deployment target validated: https://budokon.team.workers.dev -> Cloudflare Worker budokon");
+  assert.deepEqual(requested.map(url => new URL(url).pathname), [
+    "/client/v4/accounts/account-id/workers/scripts/budokon/settings",
+    "/client/v4/accounts/account-id/workers/scripts/budokon/subdomain",
+  ]);
+  assert.equal(logs[0], "Deployment target validated: https://budokon.scheimann.workers.dev -> Cloudflare Worker budokon");
 });
 
 test("deployment target validation checks all pages of production custom-domain records", async () => {
@@ -70,16 +75,38 @@ test("deployment target validation rejects incomplete credentials and unsafe URL
   await assert.rejects(validateDeploymentTarget({ accountId: "account", apiToken: "token", deploymentUrl: "http://example.test" }), /HTTPS origin/);
 });
 
-test("deployment target validation rejects a workers.dev hostname owned by another account", async () => {
-  await assert.rejects(validateDeploymentTarget({
-    accountId: "account-id",
-    apiToken: "api-token",
-    deploymentUrl: "https://wrong.team.workers.dev",
-    async fetchImpl(input) {
-      return String(input).endsWith("/workers/subdomain")
-        ? Response.json({ success: true, result: { subdomain: "team" } })
-        : Response.json({ success: true, result: {} });
-    },
-    log() {},
-  }), /does not route to Worker budokon/);
+test("deployment target validation rejects the wrong workers.dev origin", async () => {
+  for (const deploymentUrl of [
+    "https://budokon.other-account.workers.dev",
+    "https://other-worker.scheimann.workers.dev",
+    "https://budokon.scheimann.workers.dev:8443",
+  ]) {
+    await assert.rejects(validateDeploymentTarget({
+      accountId: "account-id",
+      apiToken: "api-token",
+      deploymentUrl,
+      async fetchImpl(input) {
+        assert.ok(String(input).endsWith("/workers/scripts/budokon/settings"));
+        return Response.json({ success: true, result: {} });
+      },
+      log() {},
+    }), /workers\.dev origin must be/);
+  }
+});
+
+test("deployment target validation fails closed unless Cloudflare enables workers.dev routing", async () => {
+  for (const result of [{ enabled: false }, { enabled: "true" }, {}, null]) {
+    await assert.rejects(validateDeploymentTarget({
+      accountId: "account-id",
+      apiToken: "api-token",
+      deploymentUrl: "https://budokon.scheimann.workers.dev",
+      async fetchImpl(input) {
+        return Response.json({
+          success: true,
+          result: String(input).endsWith("/subdomain") ? result : {},
+        });
+      },
+      log() {},
+    }), /workers.dev routing is not enabled/);
+  }
 });
