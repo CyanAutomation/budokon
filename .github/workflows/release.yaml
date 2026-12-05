@@ -54,7 +54,7 @@ jobs:
         run: npm run test
 
       - name: Fallow - Codebase Intelligence
-        uses: fallow-rs/fallow@b802ddc49a09ad9df4e9894cdd465f5b51b1b0c8 # v3.45.0
+        uses: fallow-rs/fallow@57325d871dfae9cf383db5b27a0dec166b885135 # v3.50.0
         with:
           version: "2.95.0"
           command: health
