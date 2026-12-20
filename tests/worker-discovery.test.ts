@@ -64,6 +64,40 @@ test("documentation links to the OpenAPI contract and gives a usable example", a
   assert.doesNotMatch(docs, /<script\b/i);
 });
 
+test("endpoint request links have distinct method and route names", async () => {
+  const documentation = await createWorker("openapi: 3.1.0").fetch(
+    new Request("https://budokon.example/docs"),
+    { API_KEY: "test-key" },
+  );
+  const docs = await documentation.text();
+  const specificationSource = await readFile(new URL("../openapi/v1.yaml", import.meta.url), "utf8");
+  const specification = parse(specificationSource) as {
+    paths?: Record<string, Record<string, unknown>>;
+  };
+  const linkedGetPaths = Object.entries(specification.paths ?? {})
+    .filter(([path, operations]) => !path.includes("{") && "get" in operations)
+    .map(([path]) => path);
+
+  for (const path of linkedGetPaths) {
+    assert.ok(docs.includes(`<a href="${path}">GET ${path}</a>`), `The request link for ${path} must include its method and route`);
+  }
+  assert.doesNotMatch(docs, /<a href="\/v1\/[^\"]+">Open request<\/a>/);
+});
+
+test("quick-start code examples reflow without adding keyboard-only scroll regions", async () => {
+  const documentation = await createWorker("openapi: 3.1.0").fetch(
+    new Request("https://budokon.example/docs"),
+    { API_KEY: "test-key" },
+  );
+  const docs = await documentation.text();
+
+  assert.match(docs, /<figure class="code-example"><figcaption>GET \/v1\/judoka example<\/figcaption><pre><code>/);
+  assert.match(docs, /<figure class="code-example"><figcaption>POST \/v1\/draw example<\/figcaption><pre><code>/);
+  assert.equal((docs.match(/<figure class="code-example">/gu) ?? []).length, 2);
+  assert.match(docs, /\.code-example pre\s*\{[^}]*overflow-wrap:\s*anywhere;[^}]*white-space:\s*pre-wrap;/);
+  assert.doesNotMatch(docs, /class="code-example"[^>]*tabindex=/);
+});
+
 test("documentation lists every REST operation from the OpenAPI contract", async () => {
   const documentation = await createWorker("openapi: 3.1.0").fetch(
     new Request("https://budokon.example/docs"),

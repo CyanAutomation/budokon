@@ -26,13 +26,6 @@ const endpoints = [
   ["GET", "/v1/coverage/public", "Get public real-judoka coverage metrics."],
 ] as const;
 
-const endpointCards = endpoints.map(([method, route, summary]) => {
-  const requestLink = method === "GET" && !route.includes("{")
-    ? ` <a href="${route}">Open request</a>`
-    : "";
-  return `<article class="endpoint"><div class="route"><span class="method ${method.toLowerCase()}">${method}</span><code>${route}</code></div><p>${summary}</p>${requestLink}</article>`;
-}).join("\n");
-
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/gu, character => ({
     "&": "&amp;",
@@ -43,8 +36,33 @@ function escapeHtml(value: string): string {
   })[character]!);
 }
 
+function escapeHtmlText(value: string): string {
+  return value.replace(/[&<>]/gu, character => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+  })[character]!);
+}
+
+function endpointRequestLink(method: string, route: string): string {
+  const safeRoute = escapeHtml(route);
+  return `<a href="${safeRoute}">${escapeHtml(method)} ${safeRoute}</a>`;
+}
+
+function endpointCard(method: string, route: string, summary: string): string {
+  const requestLink = method === "GET" && !route.includes("{")
+    ? ` ${endpointRequestLink(method, route)}`
+    : "";
+  return `<article class="endpoint"><div class="route"><span class="method ${method.toLowerCase()}">${escapeHtml(method)}</span><code>${escapeHtml(route)}</code></div><p>${escapeHtml(summary)}</p>${requestLink}</article>`;
+}
+
+function codeExample(label: string, code: string): string {
+  return `<figure class="code-example"><figcaption>${escapeHtmlText(label)}</figcaption><pre><code>${escapeHtmlText(code)}</code></pre></figure>`;
+}
+
+const endpointCards = endpoints.map(([method, route, summary]) => endpointCard(method, route, summary)).join("\n");
+
 function documentationPage(origin: string): string {
-  const serviceOrigin = escapeHtml(origin);
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -68,7 +86,9 @@ function documentationPage(origin: string): string {
     .post { background: #93620d; }
     code, pre { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
     .endpoint p { margin: .45rem 0; }
-    pre { background: #8882; border-radius: .35rem; overflow-x: auto; padding: .85rem; }
+    .code-example { background: #8882; border-radius: .35rem; margin: 1rem 0; padding: .85rem; }
+    .code-example figcaption { font-size: .875rem; font-weight: 600; margin-bottom: .5rem; }
+    .code-example pre { background: transparent; margin: 0; overflow-wrap: anywhere; padding: 0; white-space: pre-wrap; }
     footer { border-top: 1px solid #8886; margin-top: 2rem; padding-top: 1rem; }
   </style>
 </head>
@@ -86,11 +106,11 @@ function documentationPage(origin: string): string {
     <section aria-labelledby="quick-start">
       <h2 id="quick-start">Quick start</h2>
       <p>Search judoka by name and country. Add more filters or use <code>limit</code> to page through results.</p>
-      <pre><code>curl "${serviceOrigin}/v1/judoka?q=shozo&amp;countryCode=JP"</code></pre>
+      ${codeExample("GET /v1/judoka example", `curl "${origin}/v1/judoka?q=shozo&countryCode=JP"`)}
       <p>For reproducible draws, provide a seed and keep the returned dataset and algorithm versions.</p>
-      <pre><code>curl -X POST "${serviceOrigin}/v1/draw" \\
+      ${codeExample("POST /v1/draw example", `curl -X POST "${origin}/v1/draw" \\
   -H "content-type: application/json" \\
-  -d '{"count":1,"seed":"round-42","filters":{"personType":"real"}}'</code></pre>
+  -d '{"count":1,"seed":"round-42","filters":{"personType":"real"}}'`)}
     </section>
     <section aria-labelledby="endpoints">
       <h2 id="endpoints">Endpoints</h2>
