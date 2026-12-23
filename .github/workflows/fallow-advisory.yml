@@ -46,5 +46,5 @@ jobs:
           report="$(mktemp)"
           trap 'rm -f "$report"' EXIT
           status=0
-          npm run --silent fallow:audit -- --base "$base" --gate new-only --format json > "$report" || status=$?
+          npm run fallow:audit --silent -- --base "$base" --gate new-only --format json > "$report" || status=$?
           node scripts/fallow-ci-report.ts "$report" "$status" "$base" "$head"
