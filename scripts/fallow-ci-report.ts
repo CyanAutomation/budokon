@@ -1,14 +1,32 @@
+import process from 'node:process';
+import console from 'node:console';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const count = value => Number.isSafeInteger(value) && value >= 0;
+type Verdict = 'pass' | 'warn' | 'fail';
+type FindingAttribution = Record<string, unknown>;
+type GateOutcome = { status?: string; enforced?: boolean };
+type AuditReport = {
+  kind?: string;
+  command?: string;
+  schema_version?: unknown;
+  verdict?: Verdict;
+  changed_files_count?: number;
+  base_ref?: string;
+  head_sha?: unknown;
+  attribution?: FindingAttribution;
+  gate_outcomes?: Record<string, GateOutcome>;
+};
+type AuditResult = { label: string; reason: string; exit: 0 | 2; report?: AuditReport };
+
+const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const sha = /^[0-9a-f]{40}$/;
 
-function matchesHead(value, head) {
+function matchesHead(value: unknown, head: string): boolean {
   return typeof value === 'string' && /^[0-9a-f]{7,40}$/.test(value) && head.startsWith(value);
 }
 
-function isAudit(report, base, head) {
+function isAudit(report: AuditReport, base: string, head: string): boolean {
   if (!report) return false;
   return [
     report.kind === 'audit',
@@ -22,12 +40,12 @@ function isAudit(report, base, head) {
   ].every(Boolean);
 }
 
-function hasValidAttribution(attribution) {
+function hasValidAttribution(attribution: FindingAttribution): boolean {
   return ['dead_code', 'complexity', 'duplication'].every(key =>
     ['introduced', 'inherited'].every(suffix => count(attribution[key + '_' + suffix])));
 }
 
-function hasConsistentGates(report, status) {
+function hasConsistentGates(report: AuditReport, status: number): boolean {
   const gates = report.gate_outcomes ?? {};
   const verdictGate = gates['audit-verdict'];
   const additionalFailure = Object.entries(gates).some(([key, outcome]) =>
@@ -40,8 +58,9 @@ function hasConsistentGates(report, status) {
   ].every(Boolean);
 }
 
-export function classifyAudit(report, status, base, head) {
-  const error = reason => ({ label: 'Audit execution error', reason, exit: 2 });
+export function classifyAudit(value: unknown, status: number, base: string, head: string): AuditResult {
+  const report = value as AuditReport;
+  const error = (reason: string): AuditResult => ({ label: 'Audit execution error', reason, exit: 2 });
   if (status !== 0 && status !== 1) return error('Fallow exited with status ' + (Number.isSafeInteger(status) ? status : 'unknown') + '.');
   if (!sha.test(base) || !sha.test(head)) return error('Invalid comparison SHA.');
   if (!isAudit(report, base, head)) return error('Invalid or incomplete changed-code audit JSON.');
@@ -55,7 +74,7 @@ export function classifyAudit(report, status, base, head) {
   };
 }
 
-export function summarize(result) {
+export function summarize(result: AuditResult): string {
   const lines = ['## Fallow: ' + result.label, '', result.reason];
   if (result.report) {
     const { attribution, changed_files_count } = result.report;
@@ -73,9 +92,9 @@ export function summarize(result) {
   return lines.join('\n') + '\n';
 }
 
-function main() {
+function main(): void {
   const [file, status, base, head] = process.argv.slice(2);
-  let report;
+  let report: unknown;
   try { report = JSON.parse(readFileSync(file, 'utf8')); } catch { /* classify incomplete output */ }
   const result = classifyAudit(report, /^\d+$/.test(status ?? '') ? Number(status) : 2, base, head);
   const summary = summarize(result);

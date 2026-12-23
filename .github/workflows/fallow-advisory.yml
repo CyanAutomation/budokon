@@ -29,7 +29,7 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts
       - name: Test Fallow verdict reporter
-        run: node --test scripts/fallow-ci-report.test.mjs
+        run: ./node_modules/.bin/tsx --test scripts/fallow-ci-report.test.ts
       - name: Audit new findings
         shell: bash
         env:
@@ -47,4 +47,4 @@ jobs:
           trap 'rm -f "$report"' EXIT
           status=0
           npm run --silent fallow:audit -- --base "$base" --gate new-only --format json > "$report" || status=$?
-          node scripts/fallow-ci-report.mjs "$report" "$status" "$base" "$head"
+          node scripts/fallow-ci-report.ts "$report" "$status" "$base" "$head"
