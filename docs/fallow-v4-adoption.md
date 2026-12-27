@@ -89,3 +89,23 @@ run `bash scripts/resolve-fallow-merge-base.sh <full-target-sha>`. The helper
 uses `git merge-base --all` and requires one full result. Criss-cross history
 is an execution error; do not replace this with bare `git merge-base` or pick
 one returned SHA.
+
+## Reporter complexity review
+
+Independent raw review of PR head `a6a97c0` found eight introduced identities:
+one error-level `high-cyclomatic-complexity` on `hasV4Sections`, one
+error-level `high-cognitive-complexity` on `classifyAudit`, and six
+`high-crap-score` warnings on `hasV4Sections`, `hasV3Sections`,
+`diagnosticsState`, `v4ComplexityIdentity`, `v4CodeIdentity`, and
+`hasConsistentGates`. Every CRAP result used `coverage_source: estimated`;
+the advisory command did not pass coverage input. The mandatory health gate's
+measured V8 coverage remains separate and unchanged.
+
+The follow-up splits section checks and classification phases into small
+helpers while retaining the same versions, severities, report requirements,
+comparison scope, gates, and coverage policy. A new test rejects a v4 report
+whose `base_snapshot_skipped` flag is true; it failed before the check was
+added and passes after the fix. On the final working tree, Fallow 4.0.1's
+raw audit passes with zero findings both without coverage (estimated mode,
+matching PR CI) and with freshly generated `coverage/v8` supplied for a
+measured comparison. The coverage run passed all 407 tests.

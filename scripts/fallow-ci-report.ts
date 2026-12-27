@@ -77,38 +77,61 @@ function objectList(value: unknown): value is JsonRecord[] {
 }
 
 function hasV3Sections(report: JsonRecord): boolean {
-  const deadCode = report.dead_code;
-  const complexity = report.complexity;
-  const duplication = report.duplication;
-  return record(deadCode) && deadCode.schema_version === 13 && Array.isArray(deadCode.workspace_diagnostics)
-    && count(deadCode.total_issues) && record(deadCode.summary)
-    && record(complexity) && complexity.schema_version === 14 && objectList(complexity.findings)
-    && record(complexity.summary) && record(complexity.vital_signs)
-    && record(duplication) && duplication.schema_version === 10 && objectList(duplication.clone_groups)
-    && record(duplication.stats);
+  return isV3DeadCodeSection(report.dead_code)
+    && isV3ComplexitySection(report.complexity)
+    && isV3DuplicationSection(report.duplication);
+}
+
+function isV3DeadCodeSection(value: unknown): value is JsonRecord {
+  return record(value) && value.schema_version === 13
+    && Array.isArray(value.workspace_diagnostics)
+    && count(value.total_issues) && record(value.summary);
+}
+
+function isV3ComplexitySection(value: unknown): value is JsonRecord {
+  return record(value) && value.schema_version === 14
+    && objectList(value.findings) && record(value.summary) && record(value.vital_signs);
+}
+
+function isV3DuplicationSection(value: unknown): value is JsonRecord {
+  return record(value) && value.schema_version === 10
+    && objectList(value.clone_groups) && record(value.stats);
+}
+
+function isV4Section(value: unknown): value is JsonRecord {
+  return record(value) && value.schema_version === 1 && hasSectionCount(value, 'findings');
+}
+
+function isV4HealthSection(value: unknown, stylingMode: StylingMode): value is JsonRecord {
+  return record(value) && value.schema_version === 1
+    && hasSectionCount(value, 'findings')
+    && hasCoreHealthSections(value.sections)
+    && hasStylingSection(value.sections, stylingMode);
+}
+
+function hasV4AnalysisSections(report: JsonRecord, stylingMode: StylingMode): boolean {
+  return isV4Section(report.dead_code)
+    && isV4HealthSection(report.health, stylingMode)
+    && isV4Section(report.duplication)
+    && isV4Section(report.architecture);
+}
+
+function hasValidV4Summary(value: unknown): value is JsonRecord {
+  return record(value) && count(value.total_findings) && record(value.by_rule)
+    && value.dead_code_skipped !== true
+    && value.complexity_skipped !== true
+    && value.duplication_skipped !== true;
+}
+
+function hasNoSkippedV4Sections(value: unknown): boolean {
+  return value === undefined || (Array.isArray(value) && value.length === 0);
 }
 
 function hasV4Sections(report: JsonRecord, stylingMode: StylingMode): boolean {
-  const deadCode = report.dead_code;
-  const health = report.health;
-  const duplication = report.duplication;
-  const architecture = report.architecture;
-  const summary = report.summary;
-  const skipped = report.skipped;
-  return record(deadCode) && deadCode.schema_version === 1 && objectList(deadCode.findings)
-    && hasSectionCount(deadCode, 'findings')
-    && record(health) && health.schema_version === 1 && objectList(health.findings)
-    && hasSectionCount(health, 'findings')
-    && hasCoreHealthSections(health.sections) && hasStylingSection(health.sections, stylingMode)
-    && record(duplication) && duplication.schema_version === 1 && objectList(duplication.findings)
-    && hasSectionCount(duplication, 'findings')
-    && record(architecture) && architecture.schema_version === 1 && objectList(architecture.findings)
-    && hasSectionCount(architecture, 'findings')
-    && record(summary) && count(summary.total_findings) && record(summary.by_rule)
-    && summary.dead_code_skipped !== true
-    && summary.complexity_skipped !== true
-    && summary.duplication_skipped !== true
-    && (skipped === undefined || (Array.isArray(skipped) && skipped.length === 0))
+  return hasV4AnalysisSections(report, stylingMode)
+    && hasValidV4Summary(report.summary)
+    && report.base_snapshot_skipped !== true
+    && hasNoSkippedV4Sections(report.skipped)
     && (report.workspace_diagnostics === undefined || Array.isArray(report.workspace_diagnostics))
     && Number.isSafeInteger(report.exit_code);
 }
@@ -162,20 +185,38 @@ function isGateOutcome(outcome: unknown): outcome is GateOutcome {
     && typeof outcome.enforced === 'boolean';
 }
 
+function gateMap(value: unknown): Record<string, GateOutcome> | null {
+  if (!record(value) || !Object.values(value).every(isGateOutcome)) return null;
+  return value as Record<string, GateOutcome>;
+}
+
+function hasNoAdditionalEnforcedFailure(gates: Record<string, GateOutcome>): boolean {
+  return Object.entries(gates).every(([key, outcome]) => key === 'audit-verdict'
+    || !outcome.enforced || (outcome.status !== 'fail' && outcome.status !== 'skipped'));
+}
+
+function hasExpectedExit(report: JsonRecord, status: number, version: FallowVersion): boolean {
+  const verdictExit = report.verdict === 'fail' ? 1 : 0;
+  return status === verdictExit && (version !== '4.0.1' || report.exit_code === status);
+}
+
 function hasConsistentGates(report: JsonRecord, status: number, version: FallowVersion): boolean {
-  const gates = report.gate_outcomes;
-  if (!record(gates)) return false;
-  const entries = Object.entries(gates);
-  if (!entries.every(([, outcome]) => isGateOutcome(outcome))) return false;
+  const gates = gateMap(report.gate_outcomes);
+  if (!gates) return false;
   const verdictGate = gates['audit-verdict'];
-  if (!isGateOutcome(verdictGate)) return false;
-  const additionalFailure = entries.some(([key, outcome]) => key !== 'audit-verdict'
-    && isGateOutcome(outcome) && ['fail', 'skipped'].includes(outcome.status) && outcome.enforced);
-  return status === (report.verdict === 'fail' ? 1 : 0)
-    && (version !== '4.0.1' || report.exit_code === status)
-    && verdictGate.status === report.verdict
+  if (!verdictGate) return false;
+  return verdictGate.status === report.verdict
     && verdictGate.enforced
-    && !additionalFailure;
+    && hasExpectedExit(report, status, version)
+    && hasNoAdditionalEnforcedFailure(gates);
+}
+
+function isWorkspaceDiagnostic(diagnostic: unknown): diagnostic is JsonRecord {
+  return record(diagnostic)
+    && typeof diagnostic.kind === 'string'
+    && typeof diagnostic.path === 'string'
+    && typeof diagnostic.message === 'string'
+    && (diagnostic.degrades_analysis === undefined || typeof diagnostic.degrades_analysis === 'boolean');
 }
 
 function diagnosticsState(diagnostics: unknown, optional: boolean): 'valid' | 'invalid' | 'degraded' {
@@ -183,14 +224,57 @@ function diagnosticsState(diagnostics: unknown, optional: boolean): 'valid' | 'i
   if (optional && diagnostics === undefined) return 'valid';
   if (!Array.isArray(diagnostics)) return 'invalid';
   for (const diagnostic of diagnostics) {
-    if (!record(diagnostic)
-      || typeof diagnostic.kind !== 'string'
-      || typeof diagnostic.path !== 'string'
-      || typeof diagnostic.message !== 'string'
-      || (diagnostic.degrades_analysis !== undefined && typeof diagnostic.degrades_analysis !== 'boolean')) return 'invalid';
+    if (!isWorkspaceDiagnostic(diagnostic)) return 'invalid';
     if (diagnostic.degrades_analysis === true) return 'degraded';
   }
   return 'valid';
+}
+
+function auditError(reason: string): AuditResult {
+  return { label: 'Audit execution error', reason, exit: 2 };
+}
+
+function reportDiagnostics(report: JsonRecord, version: FallowVersion): unknown {
+  if (version === '3.59.1') {
+    return record(report.dead_code) ? report.dead_code.workspace_diagnostics : undefined;
+  }
+  return report.workspace_diagnostics;
+}
+
+function acceptedAudit(report: JsonRecord, version: FallowVersion, stylingMode: StylingMode): AuditResult {
+  const verdict = report.verdict as 'pass' | 'warn' | 'fail';
+  return {
+    label: { pass: 'Clean', warn: 'Warnings', fail: 'Introduced findings' }[verdict],
+    reason: {
+      pass: 'No counted findings in the audited scope.',
+      warn: 'Advisory warnings require review.',
+      fail: 'Introduced findings require review (advisory, not a merge gate).',
+    }[verdict],
+    exit: 0,
+    rawReport: report,
+    report: normalizeAudit(report, version, stylingMode),
+  };
+}
+
+function classifyValidatedReport(
+  report: unknown,
+  status: number,
+  base: string,
+  head: string,
+  version: FallowVersion,
+  stylingMode: StylingMode,
+): AuditResult {
+  if (!hasValidAuditEnvelope(report, base, head, version, stylingMode)) {
+    return auditError('Invalid or incomplete changed-code audit JSON or unexpected Fallow version.');
+  }
+  if (!hasValidAttribution(report.attribution)) return auditError('Missing or invalid finding attribution.');
+  const diagnostics = diagnosticsState(reportDiagnostics(report, version), version === '4.0.1');
+  if (diagnostics === 'invalid') return auditError('Missing or invalid analysis diagnostics.');
+  if (diagnostics === 'degraded') return auditError('Fallow reported degraded analysis; the audit is unverified.');
+  if (!hasConsistentGates(report, status, version)) {
+    return auditError('Fallow exit status or analysis gates disagree with the audit verdict.');
+  }
+  return acceptedAudit(report, version, stylingMode);
 }
 
 export function classifyAudit(
@@ -201,41 +285,24 @@ export function classifyAudit(
   expectedVersion: unknown,
   stylingMode: unknown = 'enabled',
 ): AuditResult {
-  const error = (reason: string): AuditResult => ({ label: 'Audit execution error', reason, exit: 2 });
-  if (status !== 0 && status !== 1) return error('Fallow exited with status ' + (Number.isSafeInteger(status) ? status : 'unknown') + '.');
-  if (typeof base !== 'string' || typeof head !== 'string' || !sha.test(base) || !sha.test(head)) return error('Invalid comparison SHA.');
+  if (status !== 0 && status !== 1) {
+    return auditError('Fallow exited with status ' + (Number.isSafeInteger(status) ? status : 'unknown') + '.');
+  }
+  if (typeof base !== 'string' || typeof head !== 'string' || !sha.test(base) || !sha.test(head)) {
+    return auditError('Invalid comparison SHA.');
+  }
   if (typeof expectedVersion !== 'string' || !supportedVersions.has(expectedVersion as FallowVersion)) {
-    return error('Unsupported expected Fallow version.');
+    return auditError('Unsupported expected Fallow version.');
   }
-  if (stylingMode !== 'enabled' && stylingMode !== 'disabled') return error('Invalid expected styling mode.');
-  const version = expectedVersion as FallowVersion;
-  const profile = stylingMode as StylingMode;
-  if (!hasValidAuditEnvelope(report, base, head, version, profile)) {
-    return error('Invalid or incomplete changed-code audit JSON or unexpected Fallow version.');
-  }
-  if (!hasValidAttribution(report.attribution)) return error('Missing or invalid finding attribution.');
-  const diagnostics = diagnosticsState(
-    version === '3.59.1' && record(report.dead_code)
-      ? report.dead_code.workspace_diagnostics
-      : version === '4.0.1' ? report.workspace_diagnostics : undefined,
-    version === '4.0.1',
+  if (stylingMode !== 'enabled' && stylingMode !== 'disabled') return auditError('Invalid expected styling mode.');
+  return classifyValidatedReport(
+    report,
+    status,
+    base,
+    head,
+    expectedVersion as FallowVersion,
+    stylingMode as StylingMode,
   );
-  if (diagnostics === 'invalid') return error('Missing or invalid analysis diagnostics.');
-  if (diagnostics === 'degraded') return error('Fallow reported degraded analysis; the audit is unverified.');
-  if (!hasConsistentGates(report, status as number, version)) {
-    return error('Fallow exit status or analysis gates disagree with the audit verdict.');
-  }
-  return {
-    label: { pass: 'Clean', warn: 'Warnings', fail: 'Introduced findings' }[report.verdict as 'pass' | 'warn' | 'fail'],
-    reason: {
-      pass: 'No counted findings in the audited scope.',
-      warn: 'Advisory warnings require review.',
-      fail: 'Introduced findings require review (advisory, not a merge gate).',
-    }[report.verdict as 'pass' | 'warn' | 'fail'],
-    exit: 0,
-    rawReport: report,
-    report: normalizeAudit(report, version, profile),
-  };
 }
 
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
@@ -315,15 +382,21 @@ function v4Severity(finding: JsonRecord, details: JsonRecord): string | null {
   return null;
 }
 
+function v4ComplexityAttribution(rule: unknown, details: JsonRecord): 'introduced' | 'worsened' | null {
+  if (typeof rule !== 'string' || !v4ComplexityRules.has(rule)) return null;
+  if (details.attribution === 'worsened') return 'worsened';
+  return details.introduced === true ? 'introduced' : null;
+}
+
 function v4ComplexityIdentity(finding: unknown): FindingIdentity | null {
   if (!record(finding)) return null;
   const details = record(finding.details) ? finding.details : {};
   const rule = finding.rule;
-  const worsened = details.attribution === 'worsened';
-  if (typeof rule !== 'string' || !v4ComplexityRules.has(rule) || (details.introduced !== true && !worsened)) return null;
+  const attribution = v4ComplexityAttribution(rule, details);
+  if (attribution === null) return null;
   const locationInfo = record(finding.location) ? finding.location : {};
   return {
-    kind: 'complexity', attribution: worsened ? 'worsened' : 'introduced',
+    kind: 'complexity', attribution,
     rule: displayIdentifier(rule), name: displayIdentifier(details.name ?? rule),
     ...location(locationInfo.path ?? details.path, locationInfo.line ?? details.line),
     severity: v4Severity(finding, details),
@@ -353,18 +426,29 @@ function* v4DuplicationIdentities(report: JsonRecord): Generator<FindingIdentity
   }
 }
 
+function isIntroducedCodeFinding(finding: JsonRecord, kind: 'dead_code' | 'architecture'): boolean {
+  const details = record(finding.details) ? finding.details : {};
+  if (kind === 'architecture') return finding.introduced === true || details.introduced === true;
+  return details.introduced === true;
+}
+
+function codeFindingLocation(finding: JsonRecord): { path: string; line: unknown } | null {
+  const details = record(finding.details) ? finding.details : {};
+  const locationInfo = record(finding.location) ? finding.location : {};
+  const file = locationInfo.path ?? details.path;
+  if (typeof file !== 'string') return null;
+  return { path: file, line: locationInfo.line ?? details.line };
+}
+
 function v4CodeIdentity(rawFinding: unknown, kind: 'dead_code' | 'architecture'): FindingIdentity | null {
   if (!record(rawFinding)) return null;
   const details = record(rawFinding.details) ? rawFinding.details : {};
-  const introduced = kind === 'architecture'
-    ? rawFinding.introduced === true || details.introduced === true
-    : details.introduced === true;
-  const locationInfo = record(rawFinding.location) ? rawFinding.location : {};
-  const file = locationInfo.path ?? details.path;
-  if (!introduced || typeof rawFinding.rule !== 'string' || typeof file !== 'string') return null;
+  const findingLocation = codeFindingLocation(rawFinding);
+  if (!isIntroducedCodeFinding(rawFinding, kind) || typeof rawFinding.rule !== 'string' || findingLocation === null) return null;
   return {
     kind, attribution: 'introduced', rule: displayIdentifier(rawFinding.rule),
-    ...location(file, locationInfo.line ?? details.line), severity: v4Severity(rawFinding, details),
+    ...location(findingLocation.path, findingLocation.line),
+    severity: v4Severity(rawFinding, details),
   };
 }
 

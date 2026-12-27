@@ -103,6 +103,14 @@ test('v4 requires its exact protocol, schema, version, complete analysis section
   }
 });
 
+test('v4 rejects an audit that skipped its comparison-base snapshot', () => {
+  const report = sampleV4('pass');
+  report.base_snapshot_skipped = true;
+  const result = classifyAudit(report, 0, base, head, '4.0.1');
+  assert.equal(result.exit, 2);
+  assert.equal(result.label, 'Audit execution error');
+});
+
 test('v4 CSS evidence follows an explicit styling mode while core health evidence stays required', () => {
   const noCss = sampleV4('pass');
   noCss.health.sections = ['complexity', 'vital-signs'];
