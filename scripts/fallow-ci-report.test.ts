@@ -10,6 +10,7 @@ import { artifactReport, classifyAudit as classifyFallowAudit, summarize } from 
 
 const base = 'a'.repeat(40);
 const head = 'b'.repeat(40);
+const advisoryWorkflow = readFileSync(new URL('../.github/workflows/fallow-advisory.yml', import.meta.url), 'utf8');
 const classifyAudit = (
   report: unknown,
   status: number,
@@ -64,6 +65,11 @@ const sampleV4 = (verdict: string): any => {
     architecture: { schema_version: 1, summary: { total_findings: 0 }, findings: [] },
   };
 };
+
+test('advisory workflow launches its TypeScript reporter through the locked tsx runner', () => {
+  assert.match(advisoryWorkflow, /^\s+\.\/node_modules\/\.bin\/tsx scripts\/fallow-ci-report\.ts /m);
+  assert.doesNotMatch(advisoryWorkflow, /^\s+node scripts\/fallow-ci-report\.ts /m);
+});
 
 test('v4 requires its exact protocol, schema, version, complete analysis sections and matching exit status', () => {
   for (const [verdict, status, label] of [['pass', 0, 'Clean'], ['warn', 0, 'Warnings'], ['fail', 1, 'Introduced findings']] as const) {
