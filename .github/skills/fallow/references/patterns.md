@@ -98,16 +98,16 @@ Parse the JSON to list specific files and exports that became unused.
 - name: Dead code check
   run: fallow dead-code --fail-on-issues --quiet
 
-# Option 2: One-off with npx (use -y to auto-accept installation)
+# Option 2: Use the repository's lockfile-installed binary
 - name: Dead code check
-  run: npx -y fallow dead-code --fail-on-issues --quiet
+  run: ./node_modules/.bin/fallow dead-code --fail-on-issues --quiet
 ```
 
 ### GitHub Actions: With SARIF Upload
 
 ```yaml
 - name: Fallow analysis
-  run: npx -y fallow dead-code --ci > fallow.sarif
+  run: ./node_modules/.bin/fallow dead-code --ci > fallow.sarif
   continue-on-error: true  # --ci sets --fail-on-issues; continue to upload SARIF even if issues found
 
 - name: Upload SARIF
@@ -183,14 +183,14 @@ Annotations appear as inline warnings on the PR diff. They work with all command
 
 ```yaml
 - name: Check for new dead code
-  run: npx -y fallow dead-code --format json --quiet --changed-since ${{ github.event.pull_request.base.sha }} --fail-on-issues
+  run: ./node_modules/.bin/fallow dead-code --format json --quiet --changed-since ${{ github.event.pull_request.base.sha }} --fail-on-issues
 ```
 
 ### GitHub Actions: Duplication Gate
 
 ```yaml
 - name: Duplication check
-  run: npx -y fallow dupes --format json --quiet --threshold 5 --mode mild
+  run: ./node_modules/.bin/fallow dupes --format json --quiet --threshold 5 --mode mild
 ```
 
 Fails if overall duplication exceeds 5%.
@@ -199,7 +199,7 @@ Fails if overall duplication exceeds 5%.
 
 ```yaml
 - name: Check duplication in changed files
-  run: npx -y fallow dupes --format json --quiet --changed-since ${{ github.event.pull_request.base.sha }}
+  run: ./node_modules/.bin/fallow dupes --format json --quiet --changed-since ${{ github.event.pull_request.base.sha }}
 ```
 
 Only reports duplication in files modified by the PR.
@@ -296,7 +296,7 @@ Computes the health score and compares against saved snapshots. The MR comment i
 fallow:
   image: node:20-slim
   script:
-    - npx -y fallow dead-code --fail-on-issues --quiet --format json > fallow-results.json
+    - ./node_modules/.bin/fallow dead-code --fail-on-issues --quiet --format json > fallow-results.json
   artifacts:
     paths:
       - fallow-results.json
@@ -448,7 +448,7 @@ Creates `.fallowrc.json` with mapped settings:
 fallow dead-code --format json --quiet
 
 # Compare with knip output
-npx knip --reporter json
+knip --reporter json
 ```
 
 ### Step 4: Remove knip config
@@ -779,7 +779,7 @@ Prefer `fallow hooks install --target agent` to install this file. The script is
 Behavior you can rely on:
 
 - Runs only when the intercepted command matches `git commit` or `git push`; otherwise exits 0.
-- Resolves `fallow` from PATH first, then `npx --no-install fallow` as a fallback. Skips with a stderr notice if neither is available or if `jq` is missing.
+- Resolves `fallow` from PATH or the repository-local `node_modules/.bin/fallow`. Skips with a stderr notice if neither is available or if `jq` is missing.
 - Enforces a version floor via `FALLOW_GATE_MIN_VERSION` (default `2.46.0`). Binaries below the floor are blocked with an upgrade hint. Set the env var to the empty string to disable the check.
 - Runs `fallow audit --format json --quiet --explain` and, on verdict=`fail`, writes the full JSON envelope to stderr preceded by `fallow-gate: blocked by fallow <version> at <binary>` so the responsible binary is always identifiable.
 - On runtime error (`{"error": true, ...}`) or unexpected non-zero exit, fails open with a one-line stderr notice; warn verdicts pass through silently.
