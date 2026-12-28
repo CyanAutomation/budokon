@@ -1,5 +1,10 @@
 # Instructions for coding agents
 
+## Programmatic capability parity
+
+- For each meaningful user-visible data read or domain action, provide a documented, typed, tested programmatic equivalent where appropriate. Share domain logic, validation, and authorization across callers. Do not weaken authorization, expose privileged operations outside existing authorization/trust boundaries, or add endpoints for presentation-only behavior. New features should demonstrate parity or document a concise rationale.
+- BU-DO-KON is itself a REST and MCP service; keep its OpenAPI contract, REST handlers, and MCP tools aligned with shared domain behavior.
+
 ## Changed-code Fallow audit (advisory)
 
 - Use Node 26 and install the lockfile with `npm ci --ignore-scripts` for the advisory job. Run only the lockfile-installed Fallow binary; the root package pins Fallow `4.0.1` exactly and `package-lock.json` records its package and platform-binary integrity.
