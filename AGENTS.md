@@ -2,7 +2,7 @@
 
 ## Programmatic capability parity
 
-- For each meaningful user-visible data read or domain action, provide a documented, typed, tested programmatic equivalent where appropriate. Share domain logic, validation, and authorization across REST and MCP callers; do not weaken authorization, expose privileged operations, or add endpoints for presentation-only behavior. Document local-only exceptions.
+- For each meaningful user-visible data read or domain action, provide a documented, typed, tested programmatic equivalent where appropriate. Share domain logic, validation, and authorization across callers. Do not weaken authorization, expose privileged operations outside existing authorization/trust boundaries, or add endpoints for presentation-only behavior. New features should demonstrate parity or document a concise rationale.
 - BU-DO-KON is itself a REST and MCP service; keep its OpenAPI contract, REST handlers, and MCP tools aligned with shared domain behavior.
 
 ## Changed-code Fallow audit (advisory)
